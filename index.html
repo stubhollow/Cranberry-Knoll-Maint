@@ -96,6 +96,34 @@
 
 <script>
 const STORAGE_KEYS = { workorders:'workorders', vendors:'vendors', units:'units', budget:'budget-config', meta:'org-meta' };
+const SUPABASE_URL = 'https://sbomjdwxvgqmkfgvyhun.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_-3kDJaLwW2T4FvYai3DQOg_CAHvUZt7';
+
+const appStorage = {
+  async get(key, shared){
+    const url = `${SUPABASE_URL}/rest/v1/kv_store?key=eq.${encodeURIComponent(key)}&shared=eq.${shared}&select=value`;
+    const res = await fetch(url, { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } });
+    if(!res.ok) throw new Error('Supabase read failed: ' + res.status);
+    const rows = await res.json();
+    if(!rows.length) return null;
+    return { key, shared, value: rows[0].value };
+  },
+  async set(key, value, shared){
+    const url = `${SUPABASE_URL}/rest/v1/kv_store?on_conflict=key,shared`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: `Bearer ${SUPABASE_KEY}`,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=representation'
+      },
+      body: JSON.stringify([{ key, shared, value }])
+    });
+    if(!res.ok) return null;
+    return { key, shared, value };
+  }
+};
 let state = { workorders:[], vendors:[], units:[], budget:[], meta:{name:'Cranberry Knoll Condominium'}, tab:'dashboard', aiDraft:null, aiLoading:false, role:null, managerAuthed:false, ownerUnit:null, adminAuthRecord:null, loginError:'' };
 const ADMIN_KEY = 'admin-auth';
 const CATEGORIES = ['Plumbing','Electrical','HVAC','Elevator','Roofing','Landscaping','Pool/Spa','Common area','Structural','Pest control','Safety/Fire','Appliance','Other'];
@@ -141,14 +169,14 @@ async function loadAll(){
   try{
     for(const [k,key] of Object.entries(STORAGE_KEYS)){
       try{
-        const r = await window.storage.get(key, true);
+        const r = await appStorage.get(key, true);
         if(r && r.value){
           state[k] = JSON.parse(r.value);
         }
       }catch(e){ /* key not found yet, fine */ }
     }
     try{
-      const r = await window.storage.get(ADMIN_KEY, true);
+      const r = await appStorage.get(ADMIN_KEY, true);
       if(r && r.value) state.adminAuthRecord = JSON.parse(r.value);
     }catch(e){ /* not set up yet */ }
   }catch(e){ console.error('storage load error', e); }
@@ -158,7 +186,7 @@ async function loadAll(){
 }
 async function save(key){
   try{
-    const result = await window.storage.set(STORAGE_KEYS[key], JSON.stringify(state[key]), true);
+    const result = await appStorage.set(STORAGE_KEYS[key], JSON.stringify(state[key]), true);
     if(!result) toast('Save failed — check connection');
   }catch(e){ console.error(e); toast('Save failed — check connection'); }
 }
@@ -302,7 +330,7 @@ function renderManagerLogin(){
       if(p1!==p2){ state.loginError='Passwords do not match.'; render(); return; }
       const hash = await sha256hex(p1);
       state.adminAuthRecord = {hash};
-      await window.storage.set(ADMIN_KEY, JSON.stringify(state.adminAuthRecord), true);
+      await appStorage.set(ADMIN_KEY, JSON.stringify(state.adminAuthRecord), true);
       state.managerAuthed = true; state.loginError=''; state.tab='dashboard';
       render();
     };
